@@ -1,3 +1,10 @@
+"""
+Database management for PDF extraction configurations and results.
+
+This module provides persistence layer functionality using SQLite to store
+extraction configurations and results with full CRUD operations.
+"""
+
 import json
 import sqlite3
 from typing import List, Optional
@@ -6,11 +13,30 @@ from common.models import ExtractionConfig, ExtractionResult
 
 
 class DatabaseManager:
+    """
+    Manages SQLite database operations for PDF extraction system.
+    
+    Handles storage and retrieval of extraction configurations and results,
+    providing a persistent data layer for the application.
+    """
+    
     def __init__(self, db_path: str = "data/pdf_extractor.db"):
+        """
+        Initialize database manager with specified database path.
+        
+        Args:
+            db_path: Path to SQLite database file
+        """
         self.db_path = db_path
         self.init_database()
 
     def init_database(self):
+        """
+        Initialize database schema by creating required tables.
+        
+        Creates extraction_configs and extraction_results tables if they
+        don't already exist.
+        """
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
 
@@ -46,6 +72,15 @@ class DatabaseManager:
             conn.commit()
 
     def save_config(self, config: ExtractionConfig) -> int:
+        """
+        Save an extraction configuration to the database.
+        
+        Args:
+            config: ExtractionConfig object to save
+            
+        Returns:
+            int: ID of the saved configuration
+        """
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -58,6 +93,12 @@ class DatabaseManager:
             return cursor.lastrowid
 
     def get_configs(self) -> List[ExtractionConfig]:
+        """
+        Retrieve all extraction configurations from the database.
+        
+        Returns:
+            List[ExtractionConfig]: List of all configurations ordered by creation date
+        """
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM extraction_configs ORDER BY created_at DESC")
@@ -76,6 +117,15 @@ class DatabaseManager:
             return configs
 
     def get_config_by_id(self, config_id: int) -> Optional[ExtractionConfig]:
+        """
+        Retrieve a specific extraction configuration by ID.
+        
+        Args:
+            config_id: ID of the configuration to retrieve
+            
+        Returns:
+            Optional[ExtractionConfig]: Configuration object or None if not found
+        """
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -94,6 +144,15 @@ class DatabaseManager:
             return None
 
     def save_result(self, result: ExtractionResult) -> int:
+        """
+        Save an extraction result to the database.
+        
+        Args:
+            result: ExtractionResult object to save
+            
+        Returns:
+            int: ID of the saved result
+        """
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -113,6 +172,15 @@ class DatabaseManager:
             return cursor.lastrowid
 
     def get_results(self, config_id: Optional[int] = None) -> List[ExtractionResult]:
+        """
+        Retrieve extraction results from the database.
+        
+        Args:
+            config_id: Optional ID to filter results by configuration
+            
+        Returns:
+            List[ExtractionResult]: List of extraction results ordered by creation date
+        """
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
 
@@ -147,6 +215,15 @@ class DatabaseManager:
             return results
 
     def delete_config(self, config_id: int) -> bool:
+        """
+        Delete a configuration and all associated results.
+        
+        Args:
+            config_id: ID of the configuration to delete
+            
+        Returns:
+            bool: True if deletion was successful
+        """
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute("DELETE FROM extraction_configs WHERE id = ?", (config_id,))

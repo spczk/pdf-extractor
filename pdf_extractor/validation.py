@@ -1,14 +1,41 @@
+"""
+Input validation for PDF extraction system.
+
+This module provides comprehensive validation for user inputs including
+configuration names, regex patterns, file uploads, and data integrity checks.
+"""
+
 import re
 from typing import Dict
 
 
 class ValidationError(Exception):
+    """Custom exception for validation failures."""
     pass
 
 
 class ConfigValidator:
+    """
+    Validator for extraction configuration inputs.
+    
+    Provides static methods to validate configuration names, regex patterns,
+    element names, and complete configuration dictionaries.
+    """
+    
     @staticmethod
     def validate_config_name(name: str) -> bool:
+        """
+        Validate extraction configuration name.
+        
+        Args:
+            name: Configuration name to validate
+            
+        Returns:
+            bool: True if valid
+            
+        Raises:
+            ValidationError: If name is invalid
+        """
         if not name or not name.strip():
             raise ValidationError("Configuration name cannot be empty")
 
@@ -25,6 +52,19 @@ class ConfigValidator:
 
     @staticmethod
     def validate_regex_pattern(pattern: str, element_name: str) -> bool:
+        """
+        Validate regex pattern for data extraction.
+        
+        Args:
+            pattern: Regex pattern to validate
+            element_name: Name of the element this pattern extracts
+            
+        Returns:
+            bool: True if valid
+            
+        Raises:
+            ValidationError: If pattern is invalid or empty
+        """
         if not pattern or not pattern.strip():
             raise ValidationError(f"Regex pattern for '{element_name}' cannot be empty")
 
@@ -39,6 +79,18 @@ class ConfigValidator:
 
     @staticmethod
     def validate_element_name(element_name: str) -> bool:
+        """
+        Validate element name for extraction configuration.
+        
+        Args:
+            element_name: Element name to validate
+            
+        Returns:
+            bool: True if valid
+            
+        Raises:
+            ValidationError: If element name is invalid
+        """
         if not element_name or not element_name.strip():
             raise ValidationError("Element name cannot be empty")
 
@@ -55,7 +107,18 @@ class ConfigValidator:
 
     @staticmethod
     def validate_elements_dict(elements: Dict[str, str]) -> bool:
-
+        """
+        Validate complete elements dictionary for extraction configuration.
+        
+        Args:
+            elements: Dictionary mapping element names to regex patterns
+            
+        Returns:
+            bool: True if valid
+            
+        Raises:
+            ValidationError: If elements dictionary is invalid
+        """
         if not elements:
             raise ValidationError("At least one extraction element is required")
 
@@ -72,8 +135,27 @@ class ConfigValidator:
 
 
 class FileValidator:
+    """
+    Validator for uploaded files and file-related inputs.
+    
+    Provides static methods to validate PDF files, filenames, and file content.
+    """
+    
     @staticmethod
     def validate_pdf_file(file_content: bytes, max_size_mb: int = 10) -> bool:
+        """
+        Validate PDF file content and size.
+        
+        Args:
+            file_content: Raw bytes of the PDF file
+            max_size_mb: Maximum allowed file size in megabytes
+            
+        Returns:
+            bool: True if valid
+            
+        Raises:
+            ValidationError: If file is invalid, too large, or not a PDF
+        """
         if not file_content:
             raise ValidationError("File content is empty")
 
@@ -92,6 +174,18 @@ class FileValidator:
 
     @staticmethod
     def validate_filename(filename: str) -> bool:
+        """
+        Validate filename for security and length constraints.
+        
+        Args:
+            filename: Filename to validate
+            
+        Returns:
+            bool: True if valid
+            
+        Raises:
+            ValidationError: If filename contains invalid characters or is too long
+        """
         if not filename:
             raise ValidationError("Filename cannot be empty")
 

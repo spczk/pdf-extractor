@@ -1,3 +1,11 @@
+"""
+Main Streamlit application for PDF data extraction.
+
+This is the entry point for the PDF Data Extractor web application.
+It provides a multi-page interface for extracting data from PDFs,
+managing extraction configurations, and viewing results.
+"""
+
 import streamlit as st
 
 from common.utils import get_database
@@ -9,6 +17,12 @@ st.set_page_config(page_title="PDF Data Extractor", page_icon="📄", layout="wi
 
 
 def initialize_default_configs():
+    """
+    Initialize the database with default extraction configurations.
+    
+    Creates default configurations for common document types (insurance claims,
+    bank statements, invoices) if no configurations exist in the database.
+    """
     db = get_database()
     existing_configs = db.get_configs()
 
@@ -25,6 +39,12 @@ def initialize_default_configs():
 
 
 def main():
+    """
+    Main application function that sets up the Streamlit interface.
+    
+    Configures the page layout, initializes default configurations,
+    and sets up navigation between different application pages.
+    """
     st.title("📄 PDF Data Extractor")
     st.markdown(
         "Extract structured data from PDF documents using configurable patterns"

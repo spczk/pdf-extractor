@@ -19,12 +19,11 @@ Built for the recruitment task purposes. Not a side project though.
 1. Clone the repository:
 ```bash
 git clone <repository-url>
-cd axa-task
 ```
 
 2. Install dependencies:
 ```bash
-pip install -r requirements.txt
+uv sync
 ```
 
 3. Create the data directory:
@@ -36,7 +35,7 @@ mkdir -p data
 
 1. Start the Streamlit application:
 ```bash
-streamlit run app.py
+uv run streamlit run pdf_extractor/app.py
 ```
 
 2. Open your browser and navigate to `http://localhost:8501`
@@ -46,24 +45,6 @@ streamlit run app.py
    - **Manage Configurations**: Create and view extraction configurations
    - **View Results**: Review extraction history and results
 
-## Project Structure
-
-```
-axa-task/
-├── app.py                      # Main Streamlit application
-├── src/
-│   ├── models.py              # Database models and data classes
-│   ├── pdf_extractor.py       # PDF processing and data extraction logic
-│   └── validation.py          # Input validation and error handling
-├── tests/
-│   ├── test_models.py         # Database and model tests
-│   └── test_pdf_extractor.py  # Extraction and validation tests
-├── data/
-│   ├── sample_documents.py    # Sample document content for testing
-│   └── pdf_extractor.db      # SQLite database (created automatically)
-├── requirements.txt           # Python dependencies
-└── README.md                 # This file
-```
 
 ## Configuration Examples
 
@@ -85,89 +66,127 @@ axa-task/
 - **Invoice Date**: `(?:Invoice Date|Date):\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})`
 - **Total Amount**: `(?:Total|Amount Due|Grand Total):\s*\$?([0-9,]+\.?\d*)`
 
+## Project Structure
+
+```
+pdf_extractor/
+├── app.py                     # Main Streamlit application entry point
+├── common/
+│   ├── models.py             # Data models (ExtractionConfig, ExtractionResult)
+│   └── utils.py              # Utility functions and cached resources
+├── database_manager.py       # SQLite database operations
+├── pdf_extractor_engine.py   # Core PDF processing and data extraction
+├── validation.py             # Input validation and error handling
+├── pages/                    # Streamlit page components
+│   ├── extract_data.py       # PDF upload and extraction interface
+│   ├── manage_configurations.py  # Configuration management interface
+│   └── view_results.py       # Results viewing and export interface
+└── tests/                    # Unit tests
+    ├── test_models.py        # Tests for data models
+    └── test_pdf_extractor.py # Tests for extraction engine
+```
+
+## API Reference
+
+### Core Classes
+
+#### `PDFProcessor`
+Main processor class that handles PDF text extraction and data parsing.
+
+**Methods:**
+- `process_pdf(pdf_content: bytes, elements_config: Dict[str, str])` - Process a PDF and extract data elements
+
+#### `DatabaseManager`
+Manages SQLite database operations for configurations and results.
+
+**Methods:**
+- `save_config(config: ExtractionConfig)` - Save extraction configuration
+- `get_configs()` - Retrieve all configurations
+- `save_result(result: ExtractionResult)` - Save extraction result
+- `get_results(config_id: Optional[int])` - Retrieve extraction results
+
+#### `ConfigValidator`
+Validates extraction configuration inputs.
+
+**Methods:**
+- `validate_config_name(name: str)` - Validate configuration name
+- `validate_regex_pattern(pattern: str, element_name: str)` - Validate regex pattern
+- `validate_elements_dict(elements: Dict[str, str])` - Validate complete configuration
+
 ## Testing
 
-Run the automated tests:
+The project includes comprehensive unit tests for core functionality:
 
 ```bash
 # Run all tests
-pytest tests/
+uv run pytest tests/
 
 # Run specific test file
-pytest tests/test_pdf_extractor.py
+uv run pytest tests/test_pdf_extractor.py
 
-# Run with verbose output
-pytest -v tests/
+# Run with verbose output and coverage
+uv run pytest -v --cov=pdf_extractor tests/
+
+# Run tests with detailed output
+uv run pytest -vv tests/
 ```
 
-## Architecture & Scalability
+### Test Coverage
 
-### Current Design
-- **Modular Architecture**: Separated concerns (data extraction, validation, UI, data persistence)
-- **Database Layer**: SQLite for lightweight data storage with easy migration path to PostgreSQL/MySQL
-- **Validation Layer**: Comprehensive input validation for security and reliability
-- **Error Handling**: Graceful error handling with detailed logging
+- **PDF Extraction Engine**: Tests for text extraction, regex matching, and error handling
+- **Data Models**: Validation of data structures and serialization
+- **Database Operations**: CRUD operations and data persistence
+- **Validation**: Input validation and error scenarios
 
-### Scalability Considerations
+## Development
 
-1. **Database Scaling**:
-   - Current: SQLite for simplicity
-   - Future: Migrate to PostgreSQL/MySQL for production
-   - Add database connection pooling
-   - Implement data archiving for old results
+### Adding New Document Types
 
-2. **Processing Scalability**:
-   - Current: Synchronous processing suitable for small files
-   - Future: Implement async processing with task queues (Celery + Redis)
-   - Add batch processing capabilities
-   - Implement processing progress tracking
+1. Define regex patterns for data elements
+2. Add configuration to `DEFAULT_EXTRACTION_CONFIGS` in `pdf_extractor_engine.py`
+3. Test with sample documents
+4. Update documentation
 
-3. **Storage Optimization**:
-   - Current: Store full extracted text in database
-   - Future: Store only extraction results, cache full text separately
-   - Implement file storage with S3-compatible backends
-   - Add text compression for storage efficiency
+### Extending Functionality
 
-4. **Performance Improvements**:
-   - Add caching layer for frequently used configurations
-   - Implement pagination for large result sets
-   - Add database indexing for faster queries
-   - Consider using faster PDF processing libraries (e.g., pdfplumber, PyMuPDF)
+The modular architecture allows easy extension:
 
-5. **API Development**:
-   - Current: Streamlit web interface only
-   - Future: Add REST API for programmatic access
-   - Implement authentication and authorization
-   - Add rate limiting and API quotas
+- **New extractors**: Inherit from `DataElementExtractor`
+- **Custom validators**: Add methods to `ConfigValidator`
+- **Additional storage**: Implement new database backends
+- **Export formats**: Extend result export functionality
 
-## Error Handling
+## Troubleshooting
 
-The application includes comprehensive error handling:
+### Common Issues
 
-- **File Validation**: Checks for valid PDF format and size limits
-- **Regex Validation**: Validates regex patterns before use
-- **Database Errors**: Handles connection and constraint violations
-- **Extraction Errors**: Graceful handling of PDF parsing failures
-- **User Input Validation**: Prevents malicious input and provides clear error messages
+1. **PDF text extraction fails**: Ensure PDF is not image-based or encrypted
+2. **Regex patterns don't match**: Test patterns with online regex tools
+3. **Database errors**: Check file permissions for data directory
+4. **Memory issues**: Large PDFs may require chunked processing
 
-## Limitations & Future Improvements
+### Debug Mode
 
-### Current Limitations
-1. **PDF Types**: Works best with text-based PDFs; may struggle with scanned documents
-2. **Pattern Complexity**: Simple regex patterns may not handle complex document layouts
-3. **Performance**: Synchronous processing limits throughput for large files
-4. **Security**: Basic file validation; could be enhanced for enterprise use
+Enable debug logging by setting environment variable:
+```bash
+export PYTHONPATH=.
+export LOG_LEVEL=DEBUG
+uv run streamlit run pdf_extractor/app.py
+```
 
-### Potential Improvements
-1. **OCR Integration**: Add optical character recognition for scanned documents
-2. **ML-Based Extraction**: Implement machine learning models for better pattern recognition
-3. **Template Learning**: Auto-generate extraction patterns from sample documents
-4. **Advanced PDF Parsing**: Use layout analysis for better text extraction
-5. **Monitoring**: Add application monitoring and metrics collection
-6. **Documentation**: API documentation and user guides
-7. **Internationalization**: Support for multiple languages
-8. **Advanced Security**: Add virus scanning, encryption at rest
+## Performance Considerations
 
+- **File size limits**: Default 10MB per PDF file
+- **Concurrent processing**: Single-threaded extraction engine
+- **Memory usage**: Text content cached during processing
+- **Database**: SQLite suitable for moderate workloads
+
+## Security
+
+- **Input validation**: All user inputs are validated
+- **File type checking**: PDF signature verification
+- **Path sanitization**: Filename validation prevents path traversal
+- **SQL injection**: Parameterized queries used throughout
 
 ## License
 

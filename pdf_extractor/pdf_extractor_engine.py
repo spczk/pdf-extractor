@@ -1,3 +1,10 @@
+"""
+Core PDF processing engine for data extraction.
+
+This module provides the main functionality for extracting text from PDF files
+and applying regex patterns to extract structured data elements.
+"""
+
 import pypdf
 import re
 from typing import Dict, List, Tuple
@@ -9,8 +16,26 @@ logger = logging.getLogger(__name__)
 
 
 class PDFTextExtractor:
+    """
+    Handles extraction of raw text content from PDF files.
+    
+    Uses PyPDF library to read PDF files and extract text from all pages.
+    """
+    
     @staticmethod
     def extract_text_from_pdf(pdf_content: bytes) -> str:
+        """
+        Extract text content from a PDF file.
+        
+        Args:
+            pdf_content: Raw bytes of the PDF file
+            
+        Returns:
+            str: Extracted text content from all pages
+            
+        Raises:
+            Exception: If PDF reading or text extraction fails
+        """
         try:
             pdf_reader = pypdf.PdfReader(BytesIO(pdf_content))
             text = ""
@@ -27,10 +52,28 @@ class PDFTextExtractor:
 
 
 class DataElementExtractor:
+    """
+    Extracts structured data elements from text using regex patterns.
+    
+    Applies configurable regex patterns to extract specific data fields
+    from unstructured text content.
+    """
+    
     def __init__(self):
+        """Initialize the extractor with empty pattern storage."""
         self.extraction_patterns = {}
 
     def add_extraction_pattern(self, element_name: str, pattern: str):
+        """
+        Add a regex pattern for extracting a specific data element.
+        
+        Args:
+            element_name: Name of the data element to extract
+            pattern: Regex pattern for matching the element
+            
+        Raises:
+            ValueError: If the regex pattern is invalid
+        """
         try:
             compiled_pattern = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
             self.extraction_patterns[element_name] = compiled_pattern
@@ -40,6 +83,18 @@ class DataElementExtractor:
     def extract_elements(
         self, text: str, elements_config: Dict[str, str]
     ) -> Tuple[Dict[str, str], List[str]]:
+        """
+        Extract data elements from text using configured patterns.
+        
+        Args:
+            text: Text content to extract data from
+            elements_config: Dictionary mapping element names to regex patterns
+            
+        Returns:
+            Tuple containing:
+                - Dictionary of extracted data (element_name -> value)
+                - List of error messages for failed extractions
+        """
         extracted_data = {}
         errors = []
 
@@ -71,13 +126,34 @@ class DataElementExtractor:
 
 
 class PDFProcessor:
+    """
+    Main processor that orchestrates PDF text extraction and data parsing.
+    
+    Combines PDFTextExtractor and DataElementExtractor to provide a complete
+    PDF processing pipeline from raw file to structured data.
+    """
+    
     def __init__(self):
+        """Initialize the processor with text and element extractors."""
         self.text_extractor = PDFTextExtractor()
         self.element_extractor = DataElementExtractor()
 
     def process_pdf(
         self, pdf_content: bytes, elements_config: Dict[str, str]
     ) -> Tuple[Dict[str, str], str, List[str]]:
+        """
+        Process a PDF file and extract structured data elements.
+        
+        Args:
+            pdf_content: Raw bytes of the PDF file
+            elements_config: Dictionary mapping element names to regex patterns
+            
+        Returns:
+            Tuple containing:
+                - Dictionary of extracted data (element_name -> value)
+                - Raw text extracted from the PDF
+                - List of error messages
+        """
         try:
             # Extract text from PDF
             extracted_text = self.text_extractor.extract_text_from_pdf(pdf_content)
@@ -97,7 +173,7 @@ class PDFProcessor:
             return {}, "", [f"Failed to process PDF: {str(e)}"]
 
 
-# Example extraction configurations
+# Default extraction configurations for common document types
 DEFAULT_EXTRACTION_CONFIGS = {
     "Insurance Claim Form": {
         "customer_name": r"(?:Customer Name|Name|Policyholder):\s*([A-Za-z\s]+)",
