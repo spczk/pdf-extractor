@@ -1,0 +1,21 @@
+[project]
+name = "pdf-extractor"
+authors = [
+    { name = "Igor Śpiączka", email = "igor.spiaczka@gmail.com" }
+]
+version = "0.1.0"
+description = "A Python application that extracts structured data from PDF documents using configurable regex patterns and presents results through a user-friendly Streamlit interface."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "pandas==2.3.1",
+    "pypdf==6.0.0",
+    "python-dotenv==1.1.1",
+    "reportlab==4.4.3",
+    "streamlit==1.48.1",
+]
+
+[tool.uv]
+dev-dependencies = [
+    "pytest==7.4.2",
+]
