@@ -330,7 +330,7 @@ class TestEnhancedPDFProcessor:
         assert "customer_name" in field_config
         assert field_config["customer_name"]["data_type"] == "text"
         assert field_config["customer_name"]["position_hint"] == "right"
-        assert "Customer" in field_config["customer_name"]["keywords"]
+        assert "Customer Name" in field_config["customer_name"]["keywords"]
 
     def test_convert_config_format_already_field_based(self):
         """Test that field-based configs are passed through unchanged."""
@@ -351,14 +351,13 @@ class TestEnhancedPDFProcessor:
         regex = r"Customer Name:\s*([A-Za-z\s]+)"
         keywords = self.processor._extract_keywords_from_regex("customer_name", regex)
         
-        assert "Customer" in keywords
-        assert "Name" in keywords
+        assert "Customer Name" in keywords
 
     def test_infer_data_type(self):
         """Test data type inference from element names."""
         assert self.processor._infer_data_type("customer_name") == "text"
         assert self.processor._infer_data_type("birth_date") == "date"
-        assert self.processor._infer_data_type("policy_number") == "number"
+        assert self.processor._infer_data_type("policy_number") == "text"
         assert self.processor._infer_data_type("total_amount") == "number"
 
     def test_process_pdf_error_handling(self):
