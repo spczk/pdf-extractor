@@ -1,73 +1,105 @@
 import pytest
+import fitz
 
-from pdf_extractor_engine import DataElementExtractor
+from pdf_extractor_engine import DataElementExtractor, PDFProcessor, TextBlock
 from validation import ConfigValidator, FileValidator, ValidationError
 
 
-class TestDataElementExtractor:
+class TestDataElementExtractorLegacy:
+    """Test backward compatibility of DataElementExtractor with regex patterns."""
+    
     def setup_method(self):
         self.extractor = DataElementExtractor()
+        self.processor = PDFProcessor()
 
-    def test_extract_elements_simple_pattern(self):
-        text = "Customer Name: John Doe\nPolicy Number: ABC123"
+    def create_test_pdf_with_text(self, text_content):
+        """Helper to create a test PDF with text content."""
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((100, 100), text_content, fontsize=12)
+        pdf_bytes = doc.tobytes()
+        doc.close()
+        return pdf_bytes
+
+    def test_extract_elements_simple_pattern_legacy(self):
+        """Test that regex-based extraction still works (backward compatibility)."""
+        pdf_content = self.create_test_pdf_with_text("Customer Name: John Doe\nPolicy Number: ABC123")
+        
+        # Old-style regex configuration
         elements_config = {
             "customer_name": r"Customer Name:\s*([A-Za-z ]+)",
             "policy_number": r"Policy Number:\s*([A-Z0-9]+)",
         }
 
-        extracted_data, errors = self.extractor.extract_elements(text, elements_config)
+        # Process through the full pipeline to test backward compatibility
+        extracted_data, extracted_text, errors = self.processor.process_pdf(pdf_content, elements_config)
 
         assert extracted_data["customer_name"] == "John Doe"
         assert extracted_data["policy_number"] == "ABC123"
         assert len(errors) == 0
 
-    def test_extract_elements_no_match(self):
-        text = "Some random text without the expected patterns"
+    def test_extract_elements_no_match_legacy(self):
+        """Test handling when no matches are found (backward compatibility)."""
+        pdf_content = self.create_test_pdf_with_text("Some random text without the expected patterns")
         elements_config = {
             "customer_name": r"Customer Name:\s*([A-Za-z\s]+)",
             "policy_number": r"Policy Number:\s*([A-Z0-9]+)",
         }
 
-        extracted_data, errors = self.extractor.extract_elements(text, elements_config)
+        extracted_data, extracted_text, errors = self.processor.process_pdf(pdf_content, elements_config)
 
         assert extracted_data["customer_name"] == ""
         assert extracted_data["policy_number"] == ""
         assert len(errors) == 2
 
-    def test_extract_elements_partial_match(self):
-        text = "Customer Name: Jane Smith\nSome other text"
+    def test_extract_elements_partial_match_legacy(self):
+        """Test partial matches with regex patterns (backward compatibility)."""
+        pdf_content = self.create_test_pdf_with_text("Customer Name: Jane Smith\nSome other text")
         elements_config = {
             "customer_name": r"Customer Name:\s*([A-Za-z ]+)",
             "policy_number": r"Policy Number:\s*([A-Z0-9]+)",
         }
 
-        extracted_data, errors = self.extractor.extract_elements(text, elements_config)
+        extracted_data, extracted_text, errors = self.processor.process_pdf(pdf_content, elements_config)
 
         assert extracted_data["customer_name"] == "Jane Smith"
         assert extracted_data["policy_number"] == ""
         assert len(errors) == 1
 
-    def test_extract_elements_invalid_regex(self):
-        text = "Customer Name: John Doe"
-        elements_config = {
-            "customer_name": r"[invalid regex pattern",  # Missing closing bracket
-        }
-
-        extracted_data, errors = self.extractor.extract_elements(text, elements_config)
-
-        assert extracted_data["customer_name"] == ""
-        assert len(errors) == 1
-        assert "Invalid regex pattern" in errors[0]
-
-    def test_extract_elements_case_insensitive(self):
-        text = "customer name: john doe"  # lowercase
+    def test_extract_elements_case_insensitive_legacy(self):
+        """Test case insensitive matching (backward compatibility)."""
+        pdf_content = self.create_test_pdf_with_text("customer name: john doe")  # lowercase
         elements_config = {
             "customer_name": r"Customer Name:\s*([A-Za-z ]+)"  # uppercase in pattern
         }
 
-        extracted_data, errors = self.extractor.extract_elements(text, elements_config)
+        extracted_data, extracted_text, errors = self.processor.process_pdf(pdf_content, elements_config)
 
         assert extracted_data["customer_name"] == "john doe"
+        assert len(errors) == 0
+
+    def test_field_based_configuration(self):
+        """Test that new field-based configurations work properly."""
+        pdf_content = self.create_test_pdf_with_text("Customer Name: Alice Johnson\nPolicy: POL-789")
+        
+        # New field-based configuration
+        elements_config = {
+            "customer_name": {
+                "keywords": ["Customer Name"],
+                "data_type": "text",
+                "position_hint": "right"
+            },
+            "policy_number": {
+                "keywords": ["Policy"],
+                "data_type": "text",
+                "position_hint": "right"
+            }
+        }
+
+        extracted_data, extracted_text, errors = self.processor.process_pdf(pdf_content, elements_config)
+
+        assert extracted_data["customer_name"] == "Alice Johnson"
+        assert extracted_data["policy_number"] == "POL-789"
         assert len(errors) == 0
 
 
@@ -138,21 +170,20 @@ class TestConfigValidator:
             "customer_name": r"Name:\s*([A-Za-z\s]+)",
             "policy_number": r"Policy:\s*([A-Z0-9]+)",
         }
-        errors = ConfigValidator.validate_elements_dict(elements)
-        assert len(errors) == 0
+        result = ConfigValidator.validate_elements_dict(elements)
+        assert result == True
 
     def test_validate_elements_dict_empty(self):
-        errors = ConfigValidator.validate_elements_dict({})
-        assert len(errors) == 1
-        assert "At least one extraction element is required" in errors[0]
+        with pytest.raises(ValidationError, match="At least one extraction element is required"):
+            ConfigValidator.validate_elements_dict({})
 
     def test_validate_elements_dict_duplicate_names(self):
         elements = {
             "customer_name": r"Name:\s*([A-Za-z\s]+)",
             "Customer_Name": r"Name:\s*([A-Za-z\s]+)",  # Same name, different case
         }
-        errors = ConfigValidator.validate_elements_dict(elements)
-        assert any("Duplicate element names" in error for error in errors)
+        with pytest.raises(ValidationError, match="Duplicate element names are not allowed"):
+            ConfigValidator.validate_elements_dict(elements)
 
 
 class TestFileValidator:

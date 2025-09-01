@@ -1,31 +1,227 @@
 """
 Core PDF processing engine for data extraction.
 
-This module provides the main functionality for extracting text from PDF files
-and applying regex patterns to extract structured data elements.
+This module provides the main functionality for extracting structured fields from PDF files
+using PyMuPDF's layout analysis capabilities instead of regex patterns.
 """
 
-import pypdf
 import re
-from typing import Dict, List, Tuple
-from io import BytesIO
+from typing import Dict, List, Tuple, Any, Optional
+from dataclasses import dataclass
+
+import fitz  # PyMuPDF
 import logging
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+@dataclass
+class TextBlock:
+    """Represents a text block with positional and formatting information."""
+    text: str
+    bbox: Tuple[float, float, float, float]  # (x0, y0, x1, y1)
+    font_size: float
+    font_flags: int
+    page_num: int
+
+
+@dataclass
+class FieldDefinition:
+    """Defines a field to extract from PDF documents."""
+    name: str
+    label_keywords: List[str]  # Keywords that typically precede the field value
+    data_type: str  # 'text', 'number', 'date'
+    position_hint: Optional[str] = None  # 'right', 'below', 'same_line'
+    form_field_names: Optional[List[str]] = None  # Specific form field names to look for
+
+
+class PDFFieldExtractor:
+    """
+    Extracts structured fields from PDF files using layout analysis and form fields.
+    
+    Uses PyMuPDF's detailed text extraction to identify fields based on
+    their position, formatting, and relationship to labels, as well as
+    extracting data from interactive form fields.
+    """
+    
+    def extract_form_fields(self, pdf_content: bytes) -> Dict[str, str]:
+        """
+        Extract data from PDF form fields (fillable forms).
+        
+        Args:
+            pdf_content: Raw bytes of the PDF file
+            
+        Returns:
+            Dictionary mapping form field names to their values
+            
+        Raises:
+            Exception: If PDF reading fails
+        """
+        try:
+            pdf_document = fitz.open(stream=pdf_content, filetype="pdf")
+            form_data = {}
+            
+            for page_num in range(pdf_document.page_count):
+                page = pdf_document[page_num]
+                widgets = page.widgets()
+                
+                for widget in widgets:
+                    field_name = widget.field_name
+                    field_value = widget.field_value
+                    
+                    if field_name and field_value:
+                        form_data[field_name] = str(field_value).strip()
+            
+            pdf_document.close()
+            return form_data
+            
+        except Exception as e:
+            logger.error(f"Error extracting form fields from PDF: {str(e)}")
+            raise Exception(f"Failed to extract form fields from PDF: {str(e)}")
+    
+    def extract_text_blocks(self, pdf_content: bytes) -> List[TextBlock]:
+        """
+        Extract text blocks with positional and formatting information.
+        
+        Args:
+            pdf_content: Raw bytes of the PDF file
+            
+        Returns:
+            List of TextBlock objects containing text and metadata
+            
+        Raises:
+            Exception: If PDF reading or text extraction fails
+        """
+        try:
+            pdf_document = fitz.open(stream=pdf_content, filetype="pdf")
+            text_blocks = []
+
+            for page_num in range(pdf_document.page_count):
+                page = pdf_document[page_num]
+                blocks = page.get_text("dict")
+                
+                for block in blocks["blocks"]:
+                    if "lines" in block:
+                        for line in block["lines"]:
+                            for span in line["spans"]:
+                                text = span["text"].strip()
+                                if text:
+                                    text_blocks.append(TextBlock(
+                                        text=text,
+                                        bbox=(span["bbox"][0], span["bbox"][1], 
+                                              span["bbox"][2], span["bbox"][3]),
+                                        font_size=span["size"],
+                                        font_flags=span["flags"],
+                                        page_num=page_num
+                                    ))
+
+            pdf_document.close()
+            return text_blocks
+
+        except Exception as e:
+            logger.error(f"Error extracting text blocks from PDF: {str(e)}")
+            raise Exception(f"Failed to extract text blocks from PDF: {str(e)}")
+    
+    def find_field_value(self, text_blocks: List[TextBlock], field_def: FieldDefinition, form_data: Dict[str, str] = None) -> Optional[str]:
+        """
+        Find the value for a specific field based on its definition.
+        
+        Args:
+            text_blocks: List of text blocks from the PDF
+            field_def: Definition of the field to extract
+            form_data: Optional dictionary of form field data
+            
+        Returns:
+            Extracted field value or None if not found
+        """
+        # First, try to find the value in form fields if form field names are specified
+        if form_data and field_def.form_field_names:
+            for form_field_name in field_def.form_field_names:
+                # Try exact match
+                if form_field_name in form_data:
+                    value = form_data[form_field_name]
+                    if value:
+                        return self._clean_field_value(value, field_def.data_type)
+                
+                # Try partial match (case-insensitive)
+                for field_name, field_value in form_data.items():
+                    if form_field_name.lower() in field_name.lower() or field_name.lower() in form_field_name.lower():
+                        if field_value:
+                            return self._clean_field_value(field_value, field_def.data_type)
+        
+        # If not found in form fields, search through text blocks as before
+        for i, block in enumerate(text_blocks):
+            # Check if this block contains a label keyword
+            for keyword in field_def.label_keywords:
+                if keyword.lower() in block.text.lower():
+                    # Found a label, now look for the value
+                    
+                    # Check if value is on the same line (after a colon)
+                    if ":" in block.text:
+                        parts = block.text.split(":", 1)
+                        if len(parts) > 1:
+                            value = parts[1].strip()
+                            if value:
+                                return value
+                    
+                    # Look for value in nearby blocks
+                    candidates = []
+                    
+                    # Check blocks to the right on the same line
+                    for j in range(i + 1, min(i + 5, len(text_blocks))):
+                        next_block = text_blocks[j]
+                        if (abs(next_block.bbox[1] - block.bbox[1]) < 5 and  # Same line
+                            next_block.bbox[0] > block.bbox[2]):  # To the right
+                            candidates.append((next_block.text, 'right'))
+                    
+                    # Check blocks below
+                    for j in range(i + 1, min(i + 10, len(text_blocks))):
+                        next_block = text_blocks[j]
+                        if (next_block.bbox[1] > block.bbox[3] and  # Below
+                            abs(next_block.bbox[0] - block.bbox[0]) < 20):  # Similar x position
+                            candidates.append((next_block.text, 'below'))
+                    
+                    # Return the first suitable candidate
+                    for candidate_text, position in candidates:
+                        candidate_text = candidate_text.strip()
+                        if candidate_text and not any(kw.lower() in candidate_text.lower() 
+                                                     for kw in field_def.label_keywords):
+                            return self._clean_field_value(candidate_text, field_def.data_type)
+        
+        return None
+    
+    def _clean_field_value(self, value: str, data_type: str) -> str:
+        """Clean and format the extracted field value based on its data type."""
+        value = value.strip()
+        
+        if data_type == 'number':
+            # Extract numbers, preserving decimals and commas
+            import re
+            match = re.search(r'[\d,]+\.?\d*', value)
+            return match.group() if match else value
+        elif data_type == 'date':
+            # Extract date patterns
+            import re
+            date_pattern = r'\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}'
+            match = re.search(date_pattern, value)
+            return match.group() if match else value
+        else:
+            # For text, remove common separators at the end
+            return value.rstrip(':').strip()
+
+
 class PDFTextExtractor:
     """
-    Handles extraction of raw text content from PDF files.
+    Legacy text extractor for backward compatibility.
     
-    Uses PyPDF library to read PDF files and extract text from all pages.
+    Provides simple text extraction functionality.
     """
     
     @staticmethod
     def extract_text_from_pdf(pdf_content: bytes) -> str:
         """
-        Extract text content from a PDF file.
+        Extract plain text content from a PDF file.
         
         Args:
             pdf_content: Raw bytes of the PDF file
@@ -37,13 +233,14 @@ class PDFTextExtractor:
             Exception: If PDF reading or text extraction fails
         """
         try:
-            pdf_reader = pypdf.PdfReader(BytesIO(pdf_content))
+            pdf_document = fitz.open(stream=pdf_content, filetype="pdf")
             text = ""
 
-            for page_num in range(len(pdf_reader.pages)):
-                page = pdf_reader.pages[page_num]
-                text += page.extract_text() + "\n"
+            for page_num in range(pdf_document.page_count):
+                page = pdf_document[page_num]
+                text += page.get_text() + "\n"
 
+            pdf_document.close()
             return text.strip()
 
         except Exception as e:
@@ -53,42 +250,26 @@ class PDFTextExtractor:
 
 class DataElementExtractor:
     """
-    Extracts structured data elements from text using regex patterns.
+    Extracts structured data elements using field-based layout analysis.
     
-    Applies configurable regex patterns to extract specific data fields
-    from unstructured text content.
+    Uses field definitions to identify and extract values based on their
+    position relative to labels rather than regex patterns.
     """
     
     def __init__(self):
-        """Initialize the extractor with empty pattern storage."""
-        self.extraction_patterns = {}
-
-    def add_extraction_pattern(self, element_name: str, pattern: str):
-        """
-        Add a regex pattern for extracting a specific data element.
-        
-        Args:
-            element_name: Name of the data element to extract
-            pattern: Regex pattern for matching the element
-            
-        Raises:
-            ValueError: If the regex pattern is invalid
-        """
-        try:
-            compiled_pattern = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
-            self.extraction_patterns[element_name] = compiled_pattern
-        except re.error as e:
-            raise ValueError(f"Invalid regex pattern for {element_name}: {str(e)}")
+        """Initialize the extractor with field extractor."""
+        self.field_extractor = PDFFieldExtractor()
 
     def extract_elements(
-        self, text: str, elements_config: Dict[str, str]
+        self, text_blocks: List[TextBlock], elements_config: Dict[str, Dict[str, Any]], form_data: Dict[str, str] = None
     ) -> Tuple[Dict[str, str], List[str]]:
         """
-        Extract data elements from text using configured patterns.
+        Extract data elements using field definitions.
         
         Args:
-            text: Text content to extract data from
-            elements_config: Dictionary mapping element names to regex patterns
+            text_blocks: List of text blocks from PDF with positional information
+            elements_config: Dictionary mapping element names to field configurations
+            form_data: Optional dictionary of form field data
             
         Returns:
             Tuple containing:
@@ -98,28 +279,30 @@ class DataElementExtractor:
         extracted_data = {}
         errors = []
 
-        for element_name, pattern in elements_config.items():
+        for element_name, field_config in elements_config.items():
             try:
-                compiled_pattern = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
-                match = compiled_pattern.search(text)
-
-                if match:
-                    # If the pattern has a capturing group, use it; otherwise use the whole match
-                    if match.groups():
-                        extracted_data[element_name] = match.group(1).strip()
-                    else:
-                        extracted_data[element_name] = match.group(0).strip()
+                field_def = FieldDefinition(
+                    name=element_name,
+                    label_keywords=field_config.get('keywords', [element_name.replace('_', ' ')]),
+                    data_type=field_config.get('data_type', 'text'),
+                    position_hint=field_config.get('position_hint'),
+                    form_field_names=field_config.get('form_field_names')
+                )
+                
+                value = self.field_extractor.find_field_value(text_blocks, field_def, form_data)
+                
+                if value:
+                    extracted_data[element_name] = value
                 else:
                     extracted_data[element_name] = ""
-                    errors.append(
-                        f"No match found for element '{element_name}' with pattern '{pattern}'"
-                    )
+                    error_msg = f"No value found for field '{element_name}'"
+                    if field_def.form_field_names:
+                        error_msg += f" with form fields {field_def.form_field_names} or"
+                    error_msg += f" keywords {field_def.label_keywords}"
+                    errors.append(error_msg)
 
-            except re.error as e:
-                errors.append(f"Invalid regex pattern for '{element_name}': {str(e)}")
-                extracted_data[element_name] = ""
             except Exception as e:
-                errors.append(f"Error extracting '{element_name}': {str(e)}")
+                errors.append(f"Error extracting field '{element_name}': {str(e)}")
                 extracted_data[element_name] = ""
 
         return extracted_data, errors
@@ -127,43 +310,58 @@ class DataElementExtractor:
 
 class PDFProcessor:
     """
-    Main processor that orchestrates PDF text extraction and data parsing.
+    Main processor that orchestrates PDF field extraction and data parsing.
     
-    Combines PDFTextExtractor and DataElementExtractor to provide a complete
-    PDF processing pipeline from raw file to structured data.
+    Combines PDFFieldExtractor and DataElementExtractor to provide a complete
+    PDF processing pipeline from raw file to structured data using layout analysis.
     """
     
     def __init__(self):
-        """Initialize the processor with text and element extractors."""
-        self.text_extractor = PDFTextExtractor()
+        """Initialize the processor with field and element extractors."""
+        self.field_extractor = PDFFieldExtractor()
         self.element_extractor = DataElementExtractor()
+        self.text_extractor = PDFTextExtractor()  # For backward compatibility
 
     def process_pdf(
-        self, pdf_content: bytes, elements_config: Dict[str, str]
+        self, pdf_content: bytes, elements_config: Dict[str, Any]
     ) -> Tuple[Dict[str, str], str, List[str]]:
         """
-        Process a PDF file and extract structured data elements.
+        Process a PDF file and extract structured data elements using field analysis and form fields.
         
         Args:
             pdf_content: Raw bytes of the PDF file
-            elements_config: Dictionary mapping element names to regex patterns
+            elements_config: Dictionary mapping element names to field configurations
+                           Can contain either old regex patterns (str) or new field configs (dict)
             
         Returns:
             Tuple containing:
                 - Dictionary of extracted data (element_name -> value)
-                - Raw text extracted from the PDF
+                - Raw text extracted from the PDF (for display)
                 - List of error messages
         """
         try:
-            # Extract text from PDF
+            # Extract form fields first (for fillable PDFs)
+            form_data = self.field_extractor.extract_form_fields(pdf_content)
+            logger.info(f"Found {len(form_data)} form fields in PDF")
+            
+            # Extract structured text blocks with positional information
+            text_blocks = self.field_extractor.extract_text_blocks(pdf_content)
+            
+            # Also extract plain text for display purposes
             extracted_text = self.text_extractor.extract_text_from_pdf(pdf_content)
+            
+            # If we have form fields, add them to the display text
+            if form_data:
+                extracted_text += "\n\n=== FORM FIELDS ===\n"
+                for field_name, field_value in form_data.items():
+                    extracted_text += f"{field_name}: {field_value}\n"
 
-            if not extracted_text.strip():
-                return {}, "", ["No text could be extracted from the PDF"]
-
-            # Extract data elements using configured patterns
+            # Convert old regex-based config to field-based config if needed
+            field_config = self._convert_config_format(elements_config)
+            
+            # Extract data elements using field definitions and form data
             extracted_data, errors = self.element_extractor.extract_elements(
-                extracted_text, elements_config
+                text_blocks, field_config, form_data
             )
 
             return extracted_data, extracted_text, errors
@@ -171,26 +369,133 @@ class PDFProcessor:
         except Exception as e:
             logger.error(f"Error processing PDF: {str(e)}")
             return {}, "", [f"Failed to process PDF: {str(e)}"]
+    
+    def _convert_config_format(self, elements_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+        """
+        Convert old regex-based configuration to new field-based configuration.
+        
+        Args:
+            elements_config: Either old regex patterns or new field configurations
+            
+        Returns:
+            Dictionary with field-based configuration format
+        """
+        field_config = {}
+        
+        for element_name, config in elements_config.items():
+            if isinstance(config, str):
+                # Old regex pattern - convert to field definition
+                keywords = self._extract_keywords_from_regex(element_name, config)
+                field_config[element_name] = {
+                    'keywords': keywords,
+                    'data_type': self._infer_data_type(element_name),
+                    'position_hint': 'right'
+                }
+            else:
+                # Already in new format
+                field_config[element_name] = config
+                
+        return field_config
+    
+    def _extract_keywords_from_regex(self, element_name: str, regex_pattern: str) -> List[str]:
+        """Extract likely keywords from a regex pattern."""
+        keywords = []
+        
+        # Extract words from the pattern, focusing on literal text
+        import re
+        
+        # Look for literal text in the pattern
+        literal_parts = re.findall(r'[A-Za-z\s]+', regex_pattern)
+        for part in literal_parts:
+            words = part.strip().split()
+            for word in words:
+                if len(word) > 2 and word.lower() not in ['and', 'the', 'for', 'with']:
+                    keywords.append(word)
+        
+        # Add element name as fallback
+        if not keywords:
+            keywords = [element_name.replace('_', ' ')]
+            
+        return list(set(keywords))  # Remove duplicates
+    
+    def _infer_data_type(self, element_name: str) -> str:
+        """Infer data type from element name."""
+        name_lower = element_name.lower()
+        
+        if 'date' in name_lower:
+            return 'date'
+        elif any(word in name_lower for word in ['amount', 'total', 'price', 'number', 'no']):
+            return 'number'
+        else:
+            return 'text'
 
 
-# Default extraction configurations for common document types
+# Default extraction configurations for common document types (field-based format)
 DEFAULT_EXTRACTION_CONFIGS = {
     "Insurance Claim Form": {
-        "customer_name": r"(?:Customer Name|Name|Policyholder):\s*([A-Za-z\s]+)",
-        "policy_number": r"(?:Policy Number|Policy No\.?):\s*([A-Z0-9\-]+)",
-        "claim_number": r"(?:Claim Number|Claim No\.?):\s*([A-Z0-9\-]+)",
-        "incident_date": r"(?:Incident Date|Date of Loss|Date):\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})",
+        "customer_name": {
+            "keywords": ["Customer Name", "Name", "Policyholder"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
+        "policy_number": {
+            "keywords": ["Policy Number", "Policy No"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
+        "claim_number": {
+            "keywords": ["Claim Number", "Claim No"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
+        "incident_date": {
+            "keywords": ["Incident Date", "Date of Loss", "Date"],
+            "data_type": "date",
+            "position_hint": "right"
+        },
     },
     "Bank Statement": {
-        "account_holder": r"(?:Account Holder|Account Name):\s*([A-Za-z\s]+)",
-        "account_number": r"(?:Account Number|Acc\.? No\.?):\s*([0-9\-]+)",
-        "statement_period": r"(?:Statement Period|Period):\s*([A-Za-z0-9\s\-\/]+)",
-        "branch_name": r"(?:Branch|Branch Name):\s*([A-Za-z\s]+)",
+        "account_holder": {
+            "keywords": ["Account Holder", "Account Name"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
+        "account_number": {
+            "keywords": ["Account Number", "Acc No"],
+            "data_type": "number",
+            "position_hint": "right"
+        },
+        "statement_period": {
+            "keywords": ["Statement Period", "Period"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
+        "branch_name": {
+            "keywords": ["Branch", "Branch Name"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
     },
     "Invoice": {
-        "invoice_number": r"(?:Invoice Number|Invoice No\.?):\s*([A-Z0-9\-]+)",
-        "customer_name": r"(?:Bill To|Customer|To):\s*([A-Za-z\s&,\.]+)",
-        "invoice_date": r"(?:Invoice Date|Date):\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})",
-        "total_amount": r"(?:Total|Amount Due|Grand Total):\s*\$?([0-9,]+\.?\d*)",
+        "invoice_number": {
+            "keywords": ["Invoice Number", "Invoice No"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
+        "customer_name": {
+            "keywords": ["Bill To", "Customer", "To"],
+            "data_type": "text",
+            "position_hint": "right"
+        },
+        "invoice_date": {
+            "keywords": ["Invoice Date", "Date"],
+            "data_type": "date",
+            "position_hint": "right"
+        },
+        "total_amount": {
+            "keywords": ["Total", "Amount Due", "Grand Total"],
+            "data_type": "number",
+            "position_hint": "right"
+        },
     },
 }
