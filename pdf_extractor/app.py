@@ -56,6 +56,7 @@ def main():
     pages = [
         st.Page("pages/extract_data.py", title="Extract Data"),
         st.Page("pages/manage_configurations.py", title="Manage Configurations"),
+        st.Page("pages/discover_fields.py", title="Discover Form Fields"),
         st.Page("pages/view_results.py", title="View Results"),
     ]
     nav = st.navigation(pages)

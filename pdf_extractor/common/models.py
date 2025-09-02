@@ -2,11 +2,12 @@
 Data models for PDF extraction configurations and results.
 
 This module defines the core data structures used throughout the PDF extraction
-system to represent configurations and extraction results.
+system to represent configurations and extraction results, supporting both
+legacy regex patterns and new field-based configurations.
 """
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Union, Any
 
 
 @dataclass
@@ -15,19 +16,22 @@ class ExtractionConfig:
     Configuration for PDF data extraction.
     
     Defines the structure and rules for extracting specific data elements
-    from PDF documents using regex patterns.
+    from PDF documents using either regex patterns (legacy) or field definitions (new).
     
     Attributes:
         id: Unique identifier for the configuration (None for new configs)
         name: Human-readable name for the configuration
         description: Detailed description of the configuration purpose
-        elements: Dictionary mapping element names to their regex patterns
+        elements: Dictionary mapping element names to their extraction definitions
+                 Can contain either:
+                 - String values (legacy regex patterns)
+                 - Dict values (new field configurations with keywords, data_type, etc.)
         created_at: Timestamp when the configuration was created
     """
     id: Optional[int]
     name: str
     description: str
-    elements: Dict[str, str]  # element_name -> regex_pattern
+    elements: Dict[str, Union[str, Dict[str, Any]]]  # element_name -> regex_pattern OR field_config
     created_at: Optional[str] = None
 
 

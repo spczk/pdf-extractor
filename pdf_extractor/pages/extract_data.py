@@ -31,23 +31,38 @@ with st.expander("Configuration Details", expanded=False):
     st.write(f"**Name:** {selected_config.name}")
     st.write(f"**Description:** {selected_config.description}")
     st.write("**Extraction Elements:**")
-    for element, pattern in selected_config.elements.items():
-        st.code(f"{element}: {pattern}")
+    
+    # Display elements based on their format (regex or field-based)
+    for element_name, element_config in selected_config.elements.items():
+        if isinstance(element_config, str):
+            # Old regex format
+            st.code(f"🔍 {element_name}: {element_config}")
+        else:
+            # New field format
+            keywords = ", ".join(element_config.get('keywords', []))
+            data_type = element_config.get('data_type', 'text')
+            position = element_config.get('position_hint', 'right')
+            config_text = f"📍 {element_name}:\n  Keywords: {keywords}\n  Type: {data_type}\n  Position: {position}"
+            
+            if element_config.get('form_field_names'):
+                form_fields = ", ".join(element_config['form_field_names'])
+                config_text += f"\n  Form Fields: {form_fields}"
+            
+            st.code(config_text)
 
 # File upload
 uploaded_file = st.file_uploader("Upload PDF file", type=["pdf"])
 
 if uploaded_file is not None:
-    validator = FileValidator().validate_pdf_file(uploaded_file.read())
+    # Read PDF content
+    pdf_content = uploaded_file.read()
+    validator = FileValidator().validate_pdf_file(pdf_content)
     st.success(f"File uploaded: {uploaded_file.name}")
     
 
     if st.button("Extract Data", type="primary"):
         with st.spinner("Processing PDF..."):
             try:
-                # Read PDF content
-                pdf_content = uploaded_file.read()
-
                 # Process PDF
                 extracted_data, extracted_text, errors = processor.process_pdf(
                     pdf_content, selected_config.elements
